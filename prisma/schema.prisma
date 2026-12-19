@@ -1,0 +1,976 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum ProjectRole {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+  PLAYER
+}
+
+enum Visibility {
+  PRIVATE
+  TEAM
+  REVEALED
+}
+
+enum WorldType {
+  PLANET
+  UNIVERSE
+}
+
+enum VerificationTokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+}
+
+enum FileCategory {
+  AVATAR
+  COVER
+  MAP_IMAGE
+  MAP_TILE
+  ATTACHMENT
+  ENTITY_IMAGE
+}
+
+enum TimelineEventType {
+  WAR
+  FOUNDATION
+  CATACLYSM
+  TREATY
+  BIRTH
+  DEATH
+  CORONATION
+  DISCOVERY
+  MIGRATION
+  RELIGIOUS
+  POLITICAL
+  CUSTOM
+}
+
+enum TimelineLinkType {
+  COSMIC_LINK
+  CAUSED_BY
+  FOLLOWED_BY
+  PART_OF
+  RELATED
+}
+
+enum TilesStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum MarkerKind {
+  PIN
+  POLYGON
+  POLYLINE
+}
+
+enum MarkerTargetType {
+  DOCUMENT
+  ENTITY
+  TIMELINE_EVENT
+  MAP
+  FREE_TEXT
+}
+
+enum DocumentCategory {
+  LORE
+  HISTORY
+  GEOGRAPHY
+  RELIGION
+  MAGIC
+  CULTURE
+  RULES
+  GM_NOTE
+  OTHER
+}
+
+enum DocumentStatus {
+  DRAFT
+  IN_REVIEW
+  FINAL
+}
+
+enum ContentSourceType {
+  DOCUMENT
+  ENTITY
+  TIMELINE_EVENT
+}
+
+enum ContentTargetType {
+  DOCUMENT
+  ENTITY
+  TIMELINE_EVENT
+  MAP
+  MARKER
+}
+
+enum EntityType {
+  CHARACTER
+  HOUSE
+  FACTION
+  RACE
+  CREATURE
+  LOCATION
+  ITEM
+  RELIGION
+  DEITY
+  CUSTOM
+}
+
+enum RelationshipType {
+  PARENT
+  CHILD
+  SPOUSE
+  SIBLING
+  ALLY
+  ENEMY
+  MENTOR
+  APPRENTICE
+  MEMBER_OF
+  LEADER_OF
+  VASSAL_OF
+  CREATOR_OF
+  OWNER_OF
+  WORSHIPS
+  CUSTOM
+}
+
+enum ActivityAction {
+  CREATE
+  UPDATE
+  DELETE
+  RESTORE
+  INVITE
+  ROLE_CHANGE
+  EXPORT
+  IMPORT
+}
+
+// ============================================================================
+// 1. AUTENTICAÇÃO E USUÁRIOS
+// ============================================================================
+
+model User {
+  id                  String    @id @default(uuid()) @db.Uuid
+  email               String    @unique @db.VarChar(255)
+  passwordHash        String    @map("password_hash") @db.VarChar(255)
+  name                String    @db.VarChar(120)
+  avatarFileId        String?   @map("avatar_file_id") @db.Uuid
+  cursorColor         String    @default("#6366F1") @map("cursor_color") @db.VarChar(7)
+  emailVerifiedAt     DateTime? @map("email_verified_at") @db.Timestamptz
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until") @db.Timestamptz
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz
+
+  avatarFile               File?               @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: SetNull)
+  refreshTokens            RefreshToken[]
+  verificationTokens       VerificationToken[]
+  uploadedFiles            File[]              @relation("FileUploader")
+  createdProjects          Project[]           @relation("ProjectCreator")
+  deletedProjects          Project[]           @relation("ProjectDeleter")
+  projectMemberships       ProjectMember[]
+  createdInvites           ProjectInvite[]
+  createdTimelineEras      TimelineEra[]       @relation("TimelineEraCreator")
+  deletedTimelineEras      TimelineEra[]       @relation("TimelineEraDeleter")
+  createdTimelineEvents    TimelineEvent[]     @relation("TimelineEventCreator")
+  deletedTimelineEvents    TimelineEvent[]     @relation("TimelineEventDeleter")
+  createdMaps              WorldMap[]          @relation("MapCreator")
+  deletedMaps              WorldMap[]          @relation("MapDeleter")
+  createdMapLayers         MapLayer[]
+  createdMapMarkers        MapMarker[]         @relation("MarkerCreator")
+  deletedMapMarkers        MapMarker[]         @relation("MarkerDeleter")
+  createdFolders           DocumentFolder[]    @relation("FolderCreator")
+  deletedFolders           DocumentFolder[]    @relation("FolderDeleter")
+  createdDocuments         Document[]          @relation("DocumentCreator")
+  lastEditedDocuments      Document[]          @relation("DocumentLastEditor")
+  deletedDocuments         Document[]          @relation("DocumentDeleter")
+  createdDocumentVersions  DocumentVersion[]
+  createdEntities          WorldEntity[]       @relation("EntityCreator")
+  deletedEntities          WorldEntity[]       @relation("EntityDeleter")
+  createdRelationships     EntityRelationship[]
+  authoredComments         Comment[]
+  commentMentions          CommentMention[]
+  activityLogs             ActivityLog[]
+  favorites                UserFavorite[]
+  recents                  UserRecent[]
+
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  tokenHash         String    @unique @map("token_hash") @db.VarChar(64)
+  familyId          String    @map("family_id") @db.Uuid
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz
+  replacedByTokenId String?   @map("replaced_by_token_id") @db.Uuid
+  ipAddress         String?   @map("ip_address") @db.VarChar(45)
+  userAgent         String?   @map("user_agent") @db.VarChar(512)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model VerificationToken {
+  id        String                @id @default(uuid()) @db.Uuid
+  userId    String                @map("user_id") @db.Uuid
+  type      VerificationTokenType
+  tokenHash String                @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime              @map("expires_at") @db.Timestamptz
+  usedAt    DateTime?             @map("used_at") @db.Timestamptz
+  createdAt DateTime              @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("verification_tokens")
+}
+
+// ============================================================================
+// 2. PROJETOS, MEMBROS, CONVITES E MUNDOS
+// ============================================================================
+
+model Project {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String    @db.VarChar(150)
+  slug        String    @unique @db.VarChar(160)
+  description String?   @db.Text
+  coverFileId String?   @map("cover_file_id") @db.Uuid
+  settings    Json      @default("{}") @db.JsonB
+  createdById String    @map("created_by_id") @db.Uuid
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz
+  deletedById String?   @map("deleted_by_id") @db.Uuid
+
+  coverFile         File?              @relation("ProjectCover", fields: [coverFileId], references: [id], onDelete: SetNull)
+  createdBy         User               @relation("ProjectCreator", fields: [createdById], references: [id])
+  deletedBy         User?              @relation("ProjectDeleter", fields: [deletedById], references: [id])
+  members           ProjectMember[]
+  invites           ProjectInvite[]
+  worlds            World[]
+  files             File[]             @relation("ProjectFiles")
+  contentLinks      ContentLink[]
+  entityTypeSchemas EntityTypeSchema[]
+  comments          Comment[]
+  activityLogs      ActivityLog[]
+  favorites         UserFavorite[]
+  recents           UserRecent[]
+
+  @@index([createdById])
+  @@index([deletedAt])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String      @id @default(uuid()) @db.Uuid
+  projectId String      @map("project_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  role      ProjectRole
+  joinedAt  DateTime    @default(now()) @map("joined_at") @db.Timestamptz
+  updatedAt DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@index([projectId, role])
+  @@map("project_members")
+}
+
+model ProjectInvite {
+  id          String      @id @default(uuid()) @db.Uuid
+  projectId   String      @map("project_id") @db.Uuid
+  email       String?     @db.VarChar(255)
+  role        ProjectRole
+  tokenHash   String      @unique @map("token_hash") @db.VarChar(64)
+  maxUses     Int         @default(1) @map("max_uses")
+  usedCount   Int         @default(0) @map("used_count")
+  expiresAt   DateTime    @map("expires_at") @db.Timestamptz
+  revokedAt   DateTime?   @map("revoked_at") @db.Timestamptz
+  createdById String      @map("created_by_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User    @relation(fields: [createdById], references: [id])
+
+  @@index([projectId])
+  @@index([email])
+  @@map("project_invites")
+}
+
+model World {
+  id             String    @id @default(uuid()) @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  type           WorldType
+  orderIndex     Int       @map("order_index") @db.SmallInt
+  name           String    @db.VarChar(120)
+  slug           String    @db.VarChar(140)
+  description    String?   @db.Text
+  coverFileId    String?   @map("cover_file_id") @db.Uuid
+  calendarConfig Json      @map("calendar_config") @db.JsonB
+  settings       Json      @default("{}") @db.JsonB
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  project           Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  coverFile         File?                @relation("WorldCover", fields: [coverFileId], references: [id], onDelete: SetNull)
+  files             File[]               @relation("WorldFiles")
+  timelineEras      TimelineEra[]
+  timelineEvents    TimelineEvent[]
+  maps              WorldMap[]
+  mapMarkers        MapMarker[]
+  mapMarkerLinks    MapMarkerLink[]
+  documentFolders   DocumentFolder[]
+  documents         Document[]
+  entityTypeSchemas EntityTypeSchema[]
+  entities          WorldEntity[]
+  relationships     EntityRelationship[]
+  sourceLinks       ContentLink[]        @relation("SourceWorldLinks")
+  targetLinks       ContentLink[]        @relation("TargetWorldLinks")
+  comments          Comment[]
+  activityLogs      ActivityLog[]
+  favorites         UserFavorite[]
+  recents           UserRecent[]
+
+  @@unique([projectId, slug])
+  @@unique([projectId, orderIndex])
+  @@index([projectId, type])
+  @@map("worlds")
+}
+
+// ============================================================================
+// 3. ARQUIVOS (S3 / MINIO)
+// ============================================================================
+
+model File {
+  id           String       @id @default(uuid()) @db.Uuid
+  projectId    String?      @map("project_id") @db.Uuid
+  worldId      String?      @map("world_id") @db.Uuid
+  uploadedById String       @map("uploaded_by_id") @db.Uuid
+  category     FileCategory
+  originalName String       @map("original_name") @db.VarChar(255)
+  storageKey   String       @unique @map("storage_key") @db.VarChar(512)
+  mimeType     String       @map("mime_type") @db.VarChar(120)
+  sizeBytes    BigInt       @map("size_bytes")
+  width        Int?
+  height       Int?
+  sha256       String       @db.VarChar(64)
+  metadata     Json         @default("{}") @db.JsonB
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  deletedAt    DateTime?    @map("deleted_at") @db.Timestamptz
+
+  project             Project?             @relation("ProjectFiles", fields: [projectId], references: [id], onDelete: Cascade)
+  world               World?               @relation("WorldFiles", fields: [worldId], references: [id], onDelete: Cascade)
+  uploadedBy          User                 @relation("FileUploader", fields: [uploadedById], references: [id])
+  userAvatars         User[]               @relation("UserAvatar")
+  projectCovers       Project[]            @relation("ProjectCover")
+  worldCovers         World[]              @relation("WorldCover")
+  mapImages           WorldMap[]           @relation("MapImage")
+  mapThumbnails       WorldMap[]           @relation("MapThumbnail")
+  entityImages        WorldEntity[]        @relation("EntityImage")
+  documentAttachments DocumentAttachment[]
+
+  @@index([projectId, worldId, category])
+  @@index([uploadedById])
+  @@index([deletedAt])
+  @@map("files")
+}
+
+// ============================================================================
+// 4. TIMELINE
+// ============================================================================
+
+model TimelineEra {
+  id          String     @id @default(uuid()) @db.Uuid
+  worldId     String     @map("world_id") @db.Uuid
+  name        String     @db.VarChar(150)
+  description String?    @db.Text
+  startYear   Int        @map("start_year")
+  endYear     Int?       @map("end_year")
+  color       String     @default("#D97706") @db.VarChar(7)
+  sortOrder   Int        @default(0) @map("sort_order")
+  visibility  Visibility @default(TEAM)
+  createdById String     @map("created_by_id") @db.Uuid
+  version     Int        @default(1)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt   DateTime?  @map("deleted_at") @db.Timestamptz
+  deletedById String?    @map("deleted_by_id") @db.Uuid
+
+  world     World           @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  createdBy User            @relation("TimelineEraCreator", fields: [createdById], references: [id])
+  deletedBy User?           @relation("TimelineEraDeleter", fields: [deletedById], references: [id])
+  events    TimelineEvent[]
+
+  @@index([worldId, deletedAt, startYear])
+  @@index([worldId, sortOrder])
+  @@map("timeline_eras")
+}
+
+model TimelineEvent {
+  id           String                    @id @default(uuid()) @db.Uuid
+  worldId      String                    @map("world_id") @db.Uuid
+  eraId        String?                   @map("era_id") @db.Uuid
+  title        String                    @db.VarChar(200)
+  summary      String?                   @db.Text
+  description  Json?                     @db.JsonB
+  plainText    String                    @default("") @map("plain_text") @db.Text
+  eventType    TimelineEventType         @default(CUSTOM) @map("event_type")
+  importance   Int                       @default(3) @db.SmallInt
+  startYear    Int                       @map("start_year")
+  startMonth   Int?                      @map("start_month") @db.SmallInt
+  startDay     Int?                      @map("start_day") @db.SmallInt
+  endYear      Int?                      @map("end_year")
+  endMonth     Int?                      @map("end_month") @db.SmallInt
+  endDay       Int?                      @map("end_day") @db.SmallInt
+  track        String                    @default("main") @db.VarChar(80)
+  tags         String[]                  @default([])
+  visibility   Visibility                @default(TEAM)
+  createdById  String                    @map("created_by_id") @db.Uuid
+  version      Int                       @default(1)
+  searchVector Unsupported("tsvector")?  @map("search_vector")
+  createdAt    DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt    DateTime?                 @map("deleted_at") @db.Timestamptz
+  deletedById  String?                   @map("deleted_by_id") @db.Uuid
+
+  world         World                      @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  era           TimelineEra?               @relation(fields: [eraId], references: [id], onDelete: SetNull)
+  createdBy     User                       @relation("TimelineEventCreator", fields: [createdById], references: [id])
+  deletedBy     User?                      @relation("TimelineEventDeleter", fields: [deletedById], references: [id])
+  outgoingLinks TimelineEventLink[]        @relation("SourceTimelineEvent")
+  incomingLinks TimelineEventLink[]        @relation("TargetTimelineEvent")
+  participants  TimelineEventParticipant[]
+  locations     TimelineEventLocation[]
+
+  @@index([worldId, deletedAt, startYear, endYear])
+  @@index([worldId, eraId])
+  @@index([worldId, eventType, visibility])
+  @@index([worldId, track])
+  @@map("timeline_events")
+}
+
+model TimelineEventLink {
+  id            String           @id @default(uuid()) @db.Uuid
+  sourceEventId String           @map("source_event_id") @db.Uuid
+  targetEventId String           @map("target_event_id") @db.Uuid
+  linkType      TimelineLinkType @default(RELATED) @map("link_type")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  sourceEvent TimelineEvent @relation("SourceTimelineEvent", fields: [sourceEventId], references: [id], onDelete: Cascade)
+  targetEvent TimelineEvent @relation("TargetTimelineEvent", fields: [targetEventId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceEventId, targetEventId, linkType])
+  @@index([targetEventId])
+  @@map("timeline_event_links")
+}
+
+model TimelineEventParticipant {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventId   String   @map("event_id") @db.Uuid
+  entityId  String   @map("entity_id") @db.Uuid
+  roleLabel String?  @map("role_label") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  event  TimelineEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  entity WorldEntity   @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, entityId])
+  @@index([entityId])
+  @@map("timeline_event_participants")
+}
+
+model TimelineEventLocation {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventId   String   @map("event_id") @db.Uuid
+  mapId     String   @map("map_id") @db.Uuid
+  markerId  String?  @map("marker_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  event  TimelineEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  map    WorldMap      @relation(fields: [mapId], references: [id], onDelete: Cascade)
+  marker MapMarker?    @relation(fields: [markerId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, mapId, markerId])
+  @@index([markerId])
+  @@index([mapId])
+  @@map("timeline_event_locations")
+}
+
+// ============================================================================
+// 5. MAPAS, CAMADAS E MARCADORES POLIMÓRFICOS
+// ============================================================================
+
+model WorldMap {
+  id              String      @id @default(uuid()) @db.Uuid
+  worldId         String      @map("world_id") @db.Uuid
+  parentMarkerId  String?     @map("parent_marker_id") @db.Uuid
+  name            String      @db.VarChar(150)
+  description     String?     @db.Text
+  imageFileId     String      @map("image_file_id") @db.Uuid
+  thumbnailFileId String?     @map("thumbnail_file_id") @db.Uuid
+  width           Int
+  height          Int
+  tilesStatus     TilesStatus @default(PENDING) @map("tiles_status")
+  tilesBasePath   String?     @map("tiles_base_path") @db.VarChar(512)
+  minZoom         Int         @default(0) @map("min_zoom") @db.SmallInt
+  maxZoom         Int         @default(4) @map("max_zoom") @db.SmallInt
+  defaultZoom     Int         @default(1) @map("default_zoom") @db.SmallInt
+  visibility      Visibility  @default(TEAM)
+  createdById     String      @map("created_by_id") @db.Uuid
+  version         Int         @default(1)
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt       DateTime?   @map("deleted_at") @db.Timestamptz
+  deletedById     String?     @map("deleted_by_id") @db.Uuid
+
+  world             World                   @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  parentMarker      MapMarker?              @relation("MapHierarchy", fields: [parentMarkerId], references: [id], onDelete: SetNull)
+  imageFile         File                    @relation("MapImage", fields: [imageFileId], references: [id])
+  thumbnailFile     File?                   @relation("MapThumbnail", fields: [thumbnailFileId], references: [id], onDelete: SetNull)
+  createdBy         User                    @relation("MapCreator", fields: [createdById], references: [id])
+  deletedBy         User?                   @relation("MapDeleter", fields: [deletedById], references: [id])
+  layers            MapLayer[]
+  markers           MapMarker[]             @relation("MapMarkers")
+  timelineLocations TimelineEventLocation[]
+
+  @@index([worldId, deletedAt])
+  @@index([parentMarkerId])
+  @@map("maps")
+}
+
+model MapLayer {
+  id               String     @id @default(uuid()) @db.Uuid
+  mapId            String     @map("map_id") @db.Uuid
+  name             String     @db.VarChar(100)
+  description      String?    @db.Text
+  color            String     @default("#3B82F6") @db.VarChar(7)
+  isDefaultVisible Boolean    @default(true) @map("is_default_visible")
+  sortOrder        Int        @default(0) @map("sort_order")
+  visibility       Visibility @default(TEAM)
+  createdById      String     @map("created_by_id") @db.Uuid
+  version          Int        @default(1)
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz
+
+  map       WorldMap    @relation(fields: [mapId], references: [id], onDelete: Cascade)
+  createdBy User        @relation(fields: [createdById], references: [id])
+  markers   MapMarker[]
+
+  @@index([mapId, deletedAt, sortOrder])
+  @@map("map_layers")
+}
+
+model MapMarker {
+  id          String     @id @default(uuid()) @db.Uuid
+  worldId     String     @map("world_id") @db.Uuid
+  mapId       String     @map("map_id") @db.Uuid
+  layerId     String?    @map("layer_id") @db.Uuid
+  kind        MarkerKind @default(PIN)
+  label       String     @db.VarChar(150)
+  description String?    @db.Text
+  x           Float
+  y           Float
+  geometry    Json?      @db.JsonB
+  icon        String?    @db.VarChar(60)
+  color       String     @default("#EF4444") @db.VarChar(7)
+  strokeWidth Float?     @map("stroke_width") @db.Real
+  fillOpacity Float?     @map("fill_opacity") @db.Real
+  minZoom     Float?     @map("min_zoom") @db.Real
+  maxZoom     Float?     @map("max_zoom") @db.Real
+  visibility  Visibility @default(TEAM)
+  createdById String     @map("created_by_id") @db.Uuid
+  version     Int        @default(1)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt   DateTime?  @map("deleted_at") @db.Timestamptz
+  deletedById String?    @map("deleted_by_id") @db.Uuid
+
+  world             World                   @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  map               WorldMap                @relation("MapMarkers", fields: [mapId], references: [id], onDelete: Cascade)
+  layer             MapLayer?               @relation(fields: [layerId], references: [id], onDelete: SetNull)
+  createdBy         User                    @relation("MarkerCreator", fields: [createdById], references: [id])
+  deletedBy         User?                   @relation("MarkerDeleter", fields: [deletedById], references: [id])
+  childMaps         WorldMap[]              @relation("MapHierarchy")
+  links             MapMarkerLink[]
+  timelineLocations TimelineEventLocation[]
+
+  @@index([mapId, deletedAt, layerId])
+  @@index([worldId, deletedAt])
+  @@index([mapId, visibility])
+  @@map("map_markers")
+}
+
+model MapMarkerLink {
+  id         String           @id @default(uuid()) @db.Uuid
+  worldId    String           @map("world_id") @db.Uuid
+  markerId   String           @map("marker_id") @db.Uuid
+  targetType MarkerTargetType @map("target_type")
+  targetId   String?          @map("target_id") @db.Uuid
+  freeText   String?          @map("free_text") @db.Text
+  label      String?          @db.VarChar(150)
+  sortOrder  Int              @default(0) @map("sort_order")
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  world  World     @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  marker MapMarker @relation(fields: [markerId], references: [id], onDelete: Cascade)
+
+  @@index([markerId, sortOrder])
+  @@index([worldId, targetType, targetId])
+  @@map("map_marker_links")
+}
+
+// ============================================================================
+// 6. DOCUMENTOS, PASTAS, VERSÕES, YJS E BACKLINKS
+// ============================================================================
+
+model DocumentFolder {
+  id          String     @id @default(uuid()) @db.Uuid
+  worldId     String     @map("world_id") @db.Uuid
+  parentId    String?    @map("parent_id") @db.Uuid
+  name        String     @db.VarChar(150)
+  sortOrder   Int        @default(0) @map("sort_order")
+  visibility  Visibility @default(TEAM)
+  createdById String     @map("created_by_id") @db.Uuid
+  version     Int        @default(1)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt   DateTime?  @map("deleted_at") @db.Timestamptz
+  deletedById String?    @map("deleted_by_id") @db.Uuid
+
+  world     World            @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  parent    DocumentFolder?  @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children  DocumentFolder[] @relation("FolderHierarchy")
+  createdBy User             @relation("FolderCreator", fields: [createdById], references: [id])
+  deletedBy User?            @relation("FolderDeleter", fields: [deletedById], references: [id])
+  documents Document[]
+
+  @@index([worldId, parentId, deletedAt])
+  @@index([worldId, sortOrder])
+  @@map("document_folders")
+}
+
+model Document {
+  id             String                    @id @default(uuid()) @db.Uuid
+  worldId        String                    @map("world_id") @db.Uuid
+  folderId       String?                   @map("folder_id") @db.Uuid
+  title          String                    @db.VarChar(200)
+  slug           String                    @db.VarChar(220)
+  category       DocumentCategory          @default(LORE)
+  status         DocumentStatus            @default(DRAFT)
+  content        Json                      @default("{}") @db.JsonB
+  plainText      String                    @default("") @map("plain_text") @db.Text
+  tags           String[]                  @default([])
+  visibility     Visibility                @default(TEAM)
+  createdById    String                    @map("created_by_id") @db.Uuid
+  lastEditedById String?                   @map("last_edited_by_id") @db.Uuid
+  version        Int                       @default(1)
+  searchVector   Unsupported("tsvector")?  @map("search_vector")
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt      DateTime?                 @map("deleted_at") @db.Timestamptz
+  deletedById    String?                   @map("deleted_by_id") @db.Uuid
+
+  world        World                @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  folder       DocumentFolder?      @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  createdBy    User                 @relation("DocumentCreator", fields: [createdById], references: [id])
+  lastEditedBy User?                @relation("DocumentLastEditor", fields: [lastEditedById], references: [id])
+  deletedBy    User?                @relation("DocumentDeleter", fields: [deletedById], references: [id])
+  yjsState     DocumentYjsState?
+  versions     DocumentVersion[]
+  attachments  DocumentAttachment[]
+
+  @@index([worldId, folderId, deletedAt])
+  @@index([worldId, category, status, visibility])
+  @@map("documents")
+}
+
+model DocumentYjsState {
+  documentId String   @id @map("document_id") @db.Uuid
+  state      Bytes
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@map("document_yjs_states")
+}
+
+model DocumentVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  documentId    String   @map("document_id") @db.Uuid
+  versionNumber Int      @map("version_number")
+  title         String   @db.VarChar(200)
+  content       Json     @db.JsonB
+  yjsState      Bytes?   @map("yjs_state")
+  summary       String?  @db.VarChar(255)
+  createdById   String   @map("created_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdBy User     @relation(fields: [createdById], references: [id])
+
+  @@unique([documentId, versionNumber])
+  @@index([documentId, createdAt(sort: Desc)])
+  @@map("document_versions")
+}
+
+model DocumentAttachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  documentId String   @map("document_id") @db.Uuid
+  fileId     String   @map("file_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  file     File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, fileId])
+  @@map("document_attachments")
+}
+
+model ContentLink {
+  id            String            @id @default(uuid()) @db.Uuid
+  projectId     String            @map("project_id") @db.Uuid
+  sourceWorldId String            @map("source_world_id") @db.Uuid
+  sourceType    ContentSourceType @map("source_type")
+  sourceId      String            @map("source_id") @db.Uuid
+  targetWorldId String            @map("target_world_id") @db.Uuid
+  targetType    ContentTargetType @map("target_type")
+  targetId      String            @map("target_id") @db.Uuid
+  linkText      String?           @map("link_text") @db.VarChar(200)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sourceWorld World   @relation("SourceWorldLinks", fields: [sourceWorldId], references: [id], onDelete: Cascade)
+  targetWorld World   @relation("TargetWorldLinks", fields: [targetWorldId], references: [id], onDelete: Cascade)
+
+  @@index([sourceType, sourceId])
+  @@index([targetType, targetId])
+  @@index([projectId, targetWorldId])
+  @@map("content_links")
+}
+
+// ============================================================================
+// 7. PERSONAGENS, ENTIDADES GENÉRICAS E RELACIONAMENTOS
+// ============================================================================
+
+model EntityTypeSchema {
+  id             String     @id @default(uuid()) @db.Uuid
+  projectId      String     @map("project_id") @db.Uuid
+  worldId        String?    @map("world_id") @db.Uuid
+  entityType     EntityType @map("entity_type")
+  customTypeName String?    @map("custom_type_name") @db.VarChar(80)
+  fieldsSchema   Json       @map("fields_schema") @db.JsonB
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  world   World?  @relation(fields: [worldId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, worldId, entityType])
+  @@map("entity_type_schemas")
+}
+
+model WorldEntity {
+  id             String                    @id @default(uuid()) @db.Uuid
+  worldId        String                    @map("world_id") @db.Uuid
+  entityType     EntityType                @map("entity_type")
+  customTypeName String?                   @map("custom_type_name") @db.VarChar(80)
+  name           String                    @db.VarChar(180)
+  aliases        String[]                  @default([])
+  titles         String[]                  @default([])
+  summary        String?                   @db.Text
+  description    Json?                     @db.JsonB
+  plainText      String                    @default("") @map("plain_text") @db.Text
+  imageFileId    String?                   @map("image_file_id") @db.Uuid
+  birthYear      Int?                      @map("birth_year")
+  birthMonth     Int?                      @map("birth_month") @db.SmallInt
+  birthDay       Int?                      @map("birth_day") @db.SmallInt
+  deathYear      Int?                      @map("death_year")
+  deathMonth     Int?                      @map("death_month") @db.SmallInt
+  deathDay       Int?                      @map("death_day") @db.SmallInt
+  attributes     Json                      @default("{}") @db.JsonB
+  tags           String[]                  @default([])
+  visibility     Visibility                @default(TEAM)
+  createdById    String                    @map("created_by_id") @db.Uuid
+  version        Int                       @default(1)
+  searchVector   Unsupported("tsvector")?  @map("search_vector")
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt      DateTime?                 @map("deleted_at") @db.Timestamptz
+  deletedById    String?                   @map("deleted_by_id") @db.Uuid
+
+  world                 World                      @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  imageFile             File?                      @relation("EntityImage", fields: [imageFileId], references: [id], onDelete: SetNull)
+  createdBy             User                       @relation("EntityCreator", fields: [createdById], references: [id])
+  deletedBy             User?                      @relation("EntityDeleter", fields: [deletedById], references: [id])
+  outgoingRelationships EntityRelationship[]       @relation("SourceEntityRel")
+  incomingRelationships EntityRelationship[]       @relation("TargetEntityRel")
+  timelineParticipations TimelineEventParticipant[]
+
+  @@index([worldId, entityType, deletedAt])
+  @@index([worldId, deletedAt, name])
+  @@map("world_entities")
+}
+
+model EntityRelationship {
+  id               String           @id @default(uuid()) @db.Uuid
+  worldId          String           @map("world_id") @db.Uuid
+  sourceEntityId   String           @map("source_entity_id") @db.Uuid
+  targetEntityId   String           @map("target_entity_id") @db.Uuid
+  relationshipType RelationshipType @map("relationship_type")
+  customLabel      String?          @map("custom_label") @db.VarChar(100)
+  isBidirectional  Boolean          @default(false) @map("is_bidirectional")
+  startYear        Int?             @map("start_year")
+  endYear          Int?             @map("end_year")
+  notes            String?          @db.Text
+  visibility       Visibility       @default(TEAM)
+  createdById      String           @map("created_by_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt        DateTime?        @map("deleted_at") @db.Timestamptz
+
+  world        World       @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  sourceEntity WorldEntity @relation("SourceEntityRel", fields: [sourceEntityId], references: [id], onDelete: Cascade)
+  targetEntity WorldEntity @relation("TargetEntityRel", fields: [targetEntityId], references: [id], onDelete: Cascade)
+  createdBy    User        @relation(fields: [createdById], references: [id])
+
+  @@index([worldId, sourceEntityId, deletedAt])
+  @@index([worldId, targetEntityId, deletedAt])
+  @@index([worldId, relationshipType])
+  @@map("entity_relationships")
+}
+
+// ============================================================================
+// 8. COMENTÁRIOS, MENÇÕES, ATIVIDADE, FAVORITOS E RECENTES
+// ============================================================================
+
+model Comment {
+  id              String            @id @default(uuid()) @db.Uuid
+  projectId       String            @map("project_id") @db.Uuid
+  worldId         String            @map("world_id") @db.Uuid
+  targetType      ContentTargetType @map("target_type")
+  targetId        String            @map("target_id") @db.Uuid
+  parentCommentId String?           @map("parent_comment_id") @db.Uuid
+  authorId        String            @map("author_id") @db.Uuid
+  content         String            @db.Text
+  visibility      Visibility        @default(TEAM)
+  resolvedAt      DateTime?         @map("resolved_at") @db.Timestamptz
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt       DateTime?         @map("deleted_at") @db.Timestamptz
+
+  project       Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  world         World            @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  parentComment Comment?         @relation("CommentThread", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies       Comment[]        @relation("CommentThread")
+  author        User             @relation(fields: [authorId], references: [id])
+  mentions      CommentMention[]
+
+  @@index([worldId, targetType, targetId, deletedAt])
+  @@index([parentCommentId])
+  @@map("comments")
+}
+
+model CommentMention {
+  id              String    @id @default(uuid()) @db.Uuid
+  commentId       String    @map("comment_id") @db.Uuid
+  mentionedUserId String    @map("mentioned_user_id") @db.Uuid
+  readAt          DateTime? @map("read_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  comment       Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  mentionedUser User    @relation(fields: [mentionedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, mentionedUserId])
+  @@index([mentionedUserId, readAt])
+  @@map("comment_mentions")
+}
+
+model ActivityLog {
+  id          String         @id @default(uuid()) @db.Uuid
+  projectId   String         @map("project_id") @db.Uuid
+  worldId     String?        @map("world_id") @db.Uuid
+  actorId     String         @map("actor_id") @db.Uuid
+  action      ActivityAction
+  targetType  String         @map("target_type") @db.VarChar(50)
+  targetId    String         @map("target_id") @db.Uuid
+  targetTitle String?        @map("target_title") @db.VarChar(200)
+  diff        Json?          @db.JsonB
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  world   World?  @relation(fields: [worldId], references: [id], onDelete: SetNull)
+  actor   User    @relation(fields: [actorId], references: [id])
+
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([worldId, createdAt(sort: Desc)])
+  @@index([targetType, targetId])
+  @@map("activity_logs")
+}
+
+model UserFavorite {
+  id         String            @id @default(uuid()) @db.Uuid
+  userId     String            @map("user_id") @db.Uuid
+  projectId  String            @map("project_id") @db.Uuid
+  worldId    String            @map("world_id") @db.Uuid
+  targetType ContentTargetType @map("target_type")
+  targetId   String            @map("target_id") @db.Uuid
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  world   World   @relation(fields: [worldId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetType, targetId])
+  @@index([userId, projectId, worldId])
+  @@map("user_favorites")
+}
+
+model UserRecent {
+  id         String            @id @default(uuid()) @db.Uuid
+  userId     String            @map("user_id") @db.Uuid
+  projectId  String            @map("project_id") @db.Uuid
+  worldId    String            @map("world_id") @db.Uuid
+  targetType ContentTargetType @map("target_type")
+  targetId   String            @map("target_id") @db.Uuid
+  accessedAt DateTime          @default(now()) @map("accessed_at") @db.Timestamptz
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  world   World   @relation(fields: [worldId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetType, targetId])
+  @@index([userId, projectId, accessedAt(sort: Desc)])
+  @@map("user_recents")
+}
