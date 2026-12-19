@@ -391,6 +391,100 @@ export class ActivityService {
     return { message: 'Item restaurado com sucesso.', itemType: dto.itemType, itemId: dto.itemId };
   }
 
+  async purgeTrashItem(ctx: WorldAccessContext, dto: RestoreTrashItemDto) {
+    let title = '';
+
+    switch (dto.itemType) {
+      case 'DOCUMENT': {
+        const rec = await this.prisma.document.findFirst({
+          where: { id: dto.itemId, worldId: ctx.worldId, deletedAt: { not: null } },
+        });
+        if (!rec) throw new NotFoundException('Documento não encontrado na lixeira.');
+        this.accessControl.assertCanWriteItem(ctx, rec);
+        title = rec.title;
+        await this.prisma.document.delete({ where: { id: rec.id } });
+        break;
+      }
+      case 'FOLDER': {
+        const rec = await this.prisma.documentFolder.findFirst({
+          where: { id: dto.itemId, worldId: ctx.worldId, deletedAt: { not: null } },
+        });
+        if (!rec) throw new NotFoundException('Pasta não encontrada na lixeira.');
+        this.accessControl.assertCanWriteItem(ctx, rec);
+        title = rec.name;
+        await this.prisma.documentFolder.delete({ where: { id: rec.id } });
+        break;
+      }
+      case 'ENTITY': {
+        const rec = await this.prisma.worldEntity.findFirst({
+          where: { id: dto.itemId, worldId: ctx.worldId, deletedAt: { not: null } },
+        });
+        if (!rec) throw new NotFoundException('Entidade não encontrada na lixeira.');
+        this.accessControl.assertCanWriteItem(ctx, rec);
+        title = rec.name;
+        await this.prisma.worldEntity.delete({ where: { id: rec.id } });
+        break;
+      }
+      case 'TIMELINE_EVENT': {
+        const rec = await this.prisma.timelineEvent.findFirst({
+          where: { id: dto.itemId, worldId: ctx.worldId, deletedAt: { not: null } },
+        });
+        if (!rec) throw new NotFoundException('Evento não encontrado na lixeira.');
+        this.accessControl.assertCanWriteItem(ctx, rec);
+        title = rec.title;
+        await this.prisma.timelineEvent.delete({ where: { id: rec.id } });
+        break;
+      }
+      case 'TIMELINE_ERA': {
+        const rec = await this.prisma.timelineEra.findFirst({
+          where: { id: dto.itemId, worldId: ctx.worldId, deletedAt: { not: null } },
+        });
+        if (!rec) throw new NotFoundException('Era não encontrada na lixeira.');
+        this.accessControl.assertCanWriteItem(ctx, rec);
+        title = rec.name;
+        await this.prisma.timelineEra.delete({ where: { id: rec.id } });
+        break;
+      }
+      case 'MAP': {
+        const rec = await this.prisma.worldMap.findFirst({
+          where: { id: dto.itemId, worldId: ctx.worldId, deletedAt: { not: null } },
+        });
+        if (!rec) throw new NotFoundException('Mapa não encontrado na lixeira.');
+        this.accessControl.assertCanWriteItem(ctx, rec);
+        title = rec.name;
+        await this.prisma.worldMap.delete({ where: { id: rec.id } });
+        break;
+      }
+      case 'MARKER': {
+        const rec = await this.prisma.mapMarker.findFirst({
+          where: { id: dto.itemId, worldId: ctx.worldId, deletedAt: { not: null } },
+        });
+        if (!rec) throw new NotFoundException('Marcador não encontrado na lixeira.');
+        this.accessControl.assertCanWriteItem(ctx, rec);
+        title = rec.label;
+        await this.prisma.mapMarker.delete({ where: { id: rec.id } });
+        break;
+      }
+    }
+
+    await this.record({
+      projectId: ctx.projectId,
+      worldId: ctx.worldId,
+      actorId: ctx.userId,
+      action: ActivityAction.DELETE,
+      targetType: dto.itemType,
+      targetId: dto.itemId,
+      targetTitle: title,
+      diff: { permanent: true },
+    });
+
+    return {
+      message: 'Item excluído permanentemente com sucesso.',
+      itemType: dto.itemType,
+      itemId: dto.itemId,
+    };
+  }
+
   // ============================================================================
   // FAVORITOS E RECENTES POR USUÁRIO
   // ============================================================================

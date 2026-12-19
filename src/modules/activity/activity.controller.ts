@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -27,6 +28,8 @@ import { WorldAccessGuard } from '../../common/access-control/guards/world-acces
 import { ActivityService } from './activity.service';
 import {
   QueryActivityDto,
+  RESTORABLE_TYPES,
+  RestorableItemType,
   RestoreTrashItemDto,
   ToggleFavoriteOrRecentDto,
 } from './dto/activity.dto';
@@ -86,6 +89,25 @@ export class ActivityController {
     @Body() dto: RestoreTrashItemDto,
   ) {
     return this.activityService.restoreTrashItem(ctx, dto);
+  }
+
+  @UseGuards(WorldAccessGuard)
+  @Delete('worlds/:worldId/trash/:itemType/:itemId')
+  @HttpCode(HttpStatus.OK)
+  @RequireProjectRole(ProjectRole.EDITOR)
+  @ApiOperation({ summary: 'Exclui permanentemente um item da lixeira do mundo' })
+  async purgeTrash(
+    @CurrentWorldContext() ctx: WorldAccessContext,
+    @Param('itemType') itemType: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+  ) {
+    if (!RESTORABLE_TYPES.includes(itemType as RestorableItemType)) {
+      throw new BadRequestException('Tipo de item da lixeira inválido.');
+    }
+    return this.activityService.purgeTrashItem(ctx, {
+      itemType: itemType as RestorableItemType,
+      itemId,
+    });
   }
 
   @UseGuards(ProjectAccessGuard)
