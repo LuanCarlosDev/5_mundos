@@ -5,24 +5,65 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { FastifyRequest } from 'fastify';
+import { FastifyReply, FastifyRequest } from 'fastify';
+import { extname } from 'path';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 import { AuthUser } from '../../common/interfaces/auth-user.interface';
+import { StorageService } from '../../infra/storage/storage.service';
 import { UploadFileQueryDto } from './dto/upload-file.dto';
 import { FilesService } from './files.service';
+
+const EXT_TO_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.pdf': 'application/pdf',
+};
 
 @ApiTags('Files')
 @ApiBearerAuth('JWT-auth')
 @Controller('files')
 export class FilesController {
-  constructor(private readonly filesService: FilesService) {}
+  constructor(
+    private readonly filesService: FilesService,
+    private readonly storageService: StorageService,
+  ) {}
+
+  @Public()
+  @Get('raw/:key')
+  @ApiOperation({
+    summary: 'Serve arquivos do storage local em modo de desenvolvimento (STORAGE_ENABLED=false)',
+  })
+  async serveLocalRaw(@Param('key') encodedKey: string, @Res() reply: FastifyReply) {
+    if (this.storageService.isS3Enabled()) {
+      throw new NotFoundException('Rota disponível apenas quando STORAGE_ENABLED=false.');
+    }
+
+    const storageKey = decodeURIComponent(encodedKey);
+    try {
+      const buffer = await this.storageService.getBuffer(storageKey);
+      const mime = EXT_TO_MIME[extname(storageKey).toLowerCase()] ?? 'application/octet-stream';
+      void reply
+        .header('Content-Type', mime)
+        .header('Cache-Control', 'private, max-age=300')
+        .header('Cross-Origin-Resource-Policy', 'cross-origin')
+        .send(buffer);
+    } catch {
+      throw new NotFoundException('Arquivo não encontrado no storage local.');
+    }
+  }
 
   @Post('upload')
   @ApiConsumes('multipart/form-data')

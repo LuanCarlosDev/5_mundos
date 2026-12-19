@@ -14,6 +14,8 @@ interface ErrorPayload {
   error: string;
   message: string | string[];
   code?: string;
+  currentVersion?: number;
+  currentState?: unknown;
   timestamp: string;
   path: string;
 }
@@ -31,6 +33,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let error = 'Internal Server Error';
     let message: string | string[] = 'Ocorreu um erro interno inesperado.';
     let code: string | undefined;
+    let currentVersion: number | undefined;
+    let currentState: unknown;
 
     if (exception instanceof HttpException) {
       statusCode = exception.getStatus();
@@ -43,6 +47,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = (resObj.message as string | string[]) ?? exception.message;
         error = (resObj.error as string) ?? HttpStatus[statusCode] ?? 'Error';
         code = resObj.code as string | undefined;
+        if (typeof resObj.currentVersion === 'number') {
+          currentVersion = resObj.currentVersion;
+        }
+        if (resObj.currentState !== undefined) {
+          currentState = resObj.currentState;
+        }
       }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       code = exception.code;
@@ -76,6 +86,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       error,
       message,
       ...(code ? { code } : {}),
+      ...(currentVersion !== undefined ? { currentVersion } : {}),
+      ...(currentState !== undefined ? { currentState } : {}),
       timestamp: new Date().toISOString(),
       path: request.url,
     };

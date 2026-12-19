@@ -17,6 +17,7 @@ async function bootstrap(): Promise<void> {
     new FastifyAdapter({
       logger: false,
       trustProxy: true,
+      maxParamLength: 600,
     }),
     { bufferLogs: true },
   );
@@ -34,11 +35,14 @@ async function bootstrap(): Promise<void> {
 
   await app.register(fastifyHelmet, {
     contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
   });
 
   await app.register(fastifyCors, {
     origin: corsOrigins,
     credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
 
   await app.register(fastifyMultipart, {
