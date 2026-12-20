@@ -8,7 +8,7 @@ async function getApp(): Promise<NestFastifyApplication> {
     appPromise = (async () => {
       // Importa o bundle compilado pelo nest build (preserva emitDecoratorMetadata)
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { createNestApp } = require('../dist/bootstrap') as {
+      const { createNestApp } = require('../dist/src/bootstrap') as {
         createNestApp: () => Promise<NestFastifyApplication>;
       };
       const app = await createNestApp();
