@@ -28,7 +28,8 @@ export const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET deve ter ao menos 32 caracteres'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
 
-  // Storage S3 / MinIO
+  // Storage S3 / MinIO / Vercel Blob
+  BLOB_READ_WRITE_TOKEN: z.string().optional().default(''),
   STORAGE_ENABLED: booleanString.default(false),
   S3_ENDPOINT: z.string().default('http://localhost:9000'),
   S3_REGION: z.string().default('sa-east-1'),

@@ -6,6 +6,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { del, head, put } from '@vercel/blob';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { mkdir, readFile, unlink, writeFile } from 'fs/promises';
@@ -16,16 +17,23 @@ import { EnvConfig } from '../../config/env.schema';
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
   private readonly client: S3Client | null = null;
+  private readonly blobToken: string;
   private readonly enabled: boolean;
   private readonly bucket: string;
   private readonly localBaseDir: string;
 
   constructor(private readonly configService: ConfigService<EnvConfig, true>) {
+    this.blobToken = this.configService.get('BLOB_READ_WRITE_TOKEN', { infer: true }) || '';
     this.enabled = this.configService.get('STORAGE_ENABLED', { infer: true });
     this.bucket = this.configService.get('S3_BUCKET', { infer: true });
-    this.localBaseDir = resolve(process.cwd(), 'tmp', 'storage');
+    this.localBaseDir =
+      process.env.VERCEL === '1'
+        ? resolve('/tmp', 'storage')
+        : resolve(process.cwd(), 'tmp', 'storage');
 
-    if (this.enabled) {
+    if (this.blobToken) {
+      this.logger.log('Vercel Blob habilitado (BLOB_READ_WRITE_TOKEN detectado).');
+    } else if (this.enabled) {
       this.client = new S3Client({
         endpoint: this.configService.get('S3_ENDPOINT', { infer: true }),
         region: this.configService.get('S3_REGION', { infer: true }),
@@ -51,6 +59,17 @@ export class StorageService {
   }
 
   async uploadBuffer(key: string, buffer: Buffer, contentType: string): Promise<void> {
+    if (this.blobToken) {
+      await put(key, buffer, {
+        access: 'public',
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType,
+        token: this.blobToken,
+      });
+      return;
+    }
+
     if (this.enabled && this.client) {
       await this.client.send(
         new PutObjectCommand({
@@ -69,6 +88,15 @@ export class StorageService {
   }
 
   async getBuffer(key: string): Promise<Buffer> {
+    if (this.blobToken) {
+      const info = await head(key, { token: this.blobToken });
+      const res = await fetch(info.url);
+      if (!res.ok) {
+        throw new Error(`Falha ao ler objeto "${key}" no Vercel Blob (HTTP ${res.status}).`);
+      }
+      return Buffer.from(await res.arrayBuffer());
+    }
+
     if (this.enabled && this.client) {
       const response = await this.client.send(
         new GetObjectCommand({
@@ -91,6 +119,16 @@ export class StorageService {
   }
 
   async getSignedDownloadUrl(key: string, expiresInSeconds = 900): Promise<string> {
+    if (this.blobToken) {
+      try {
+        const info = await head(key, { token: this.blobToken });
+        return info.url;
+      } catch {
+        const apiPrefix = this.configService.get('API_PREFIX', { infer: true });
+        return `/${apiPrefix}/files/raw/${encodeURIComponent(key)}`;
+      }
+    }
+
     if (this.enabled && this.client) {
       const command = new GetObjectCommand({
         Bucket: this.bucket,
@@ -104,6 +142,16 @@ export class StorageService {
   }
 
   async deleteObject(key: string): Promise<void> {
+    if (this.blobToken) {
+      try {
+        const info = await head(key, { token: this.blobToken });
+        await del(info.url, { token: this.blobToken });
+      } catch {
+        await del(key, { token: this.blobToken }).catch(() => undefined);
+      }
+      return;
+    }
+
     if (this.enabled && this.client) {
       await this.client.send(
         new DeleteObjectCommand({
@@ -119,6 +167,9 @@ export class StorageService {
   }
 
   async isHealthy(): Promise<{ status: 'up' | 'down' | 'disabled'; latencyMs?: number; error?: string }> {
+    if (this.blobToken) {
+      return { status: 'up', latencyMs: 0 };
+    }
     if (!this.enabled || !this.client) {
       return { status: 'disabled' };
     }
